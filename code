@@ -1,0 +1,229 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <sstream>
+#include <algorithm>
+#include <iomanip>
+
+enum class Priority { LOW, MEDIUM, HIGH };
+
+std::string priorityToString(Priority p) {
+    switch (p) {
+        case Priority::LOW:    return "Low";
+        case Priority::MEDIUM: return "Medium";
+        case Priority::HIGH:   return "High";
+        default:               return "Unknown";
+    }
+}
+
+Priority stringToPriority(const std::string& str) {
+    if (str == "Low") return Priority::LOW;
+    if (str == "Medium") return Priority::MEDIUM;
+    return Priority::HIGH;
+}
+
+class Task {
+private:
+    int id;
+    std::string title;
+    std::string description;
+    Priority priority;
+    bool isCompleted;
+
+public:
+    Task(int id, std::string t, std::string d, Priority p, bool completed = false)
+        : id(id), title(t), description(d), priority(p), isCompleted(completed) {}
+
+    int getId() const { return id; }
+    std::string getTitle() const { return title; }
+    std::string getDescription() const { return description; }
+    Priority getPriority() const { return priority; }
+    bool getStatus() const { return isCompleted; }
+
+    void markCompleted() { isCompleted = true; }
+
+    void display() const {
+        std::cout << std::left << std::setw(5) << id 
+                  << std::setw(20) << title 
+                  << std::setw(12) << priorityToString(priority)
+                  << std::setw(12) << (isCompleted ? "[X] Done" : "[ ] Pending") 
+                  << "\n   Desc: " << description << "\n" 
+                  << std::string(60, '-') << "\n";
+    }
+
+    std::string serialize() const {
+        return std::to_string(id) + "|" + title + "|" + description + "|" + priorityToString(priority) + "|" + (isCompleted ? "1" : "0");
+    }
+
+    static Task deserialize(const std::string& line) {
+        std::stringstream ss(line);
+        std::string idStr, title, desc, priorityStr, statusStr;
+
+        std::getline(ss, idStr, '|');
+        std::getline(ss, title, '|');
+        std::getline(ss, desc, '|');
+        std::getline(ss, priorityStr, '|');
+        std::getline(ss, statusStr, '|');
+
+        return Task(std::stoi(idStr), title, desc, stringToPriority(priorityStr), statusStr == "1");
+    }
+};
+
+class TaskManager {
+private:
+    std::vector<Task> tasks;
+    int nextId = 1;
+    const std::string filename = "tasks.txt";
+
+    void loadFromFile() {
+        std::ifstream file(filename);
+        if (!file.is_open()) return;
+
+        std::string line;
+        while (std::getline(file, line)) {
+            if (line.empty()) continue;
+            Task task = Task::deserialize(line);
+            tasks.push_back(task);
+            if (task.getId() >= nextId) {
+                nextId = task.getId() + 1;
+            }
+        }
+        file.close();
+    }
+
+    void saveToFile() {
+        std::ofstream file(filename, std::ios::trunc);
+        for (const auto& task : tasks) {
+            file << task.serialize() << "\n";
+        }
+        file.close();
+    }
+
+public:
+    TaskManager() {
+        loadFromFile();
+    }
+
+    ~TaskManager() {
+        saveToFile();
+    }
+
+    void addTask(const std::string& title, const std::string& desc, Priority p) {
+        tasks.emplace_back(nextId++, title, desc, p);
+        std::cout << "✔ Task added successfully with ID: " << nextId - 1 << "\n";
+        saveToFile();
+    }
+
+    void listTasks() const {
+        if (tasks.empty()) {
+            std::cout << "No tasks available.\n";
+            return;
+        }
+        std::cout << "\n" << std::string(60, '=') << "\n";
+        std::cout << std::left << std::setw(5) << "ID" 
+                  << std::setw(20) << "Title" 
+                  << std::setw(12) << "Priority" 
+                  << std::setw(12) << "Status" << "\n";
+        std::cout << std::string(60, '=') << "\n";
+        
+        for (const auto& task : tasks) {
+            task.display();
+        }
+    }
+
+    void completeTask(int id) {
+        auto it = std::find_if(tasks.begin(), tasks.end(), [id](const Task& t) { return t.getId() == id; });
+        if (it != tasks.end()) {
+            it->markCompleted();
+            std::cout << "✔ Task ID " << id << " marked as completed!\n";
+            saveToFile();
+        } else {
+            std::cout << "❌ Task ID not found.\n";
+        }
+    }
+
+    void deleteTask(int id) {
+        auto it = std::remove_if(tasks.begin(), tasks.end(), [id](const Task& t) { return t.getId() == id; });
+        if (it != tasks.end()) {
+            tasks.erase(it, tasks.end());
+            std::cout << "✔ Task ID " << id << " deleted successfully.\n";
+            saveToFile();
+        } else {
+            std::cout << "❌ Task ID not found.\n";
+        }
+    }
+};
+
+void showMenu() {
+    std::cout << "\n--- TASK MANAGER CLI ---\n";
+    std::cout << "1. Add New Task\n";
+    std::cout << "2. List All Tasks\n";
+    std::cout << "3. Mark Task as Completed\n";
+    std::cout << "4. Delete a Task\n";
+    std::cout << "5. Exit\n";
+    std::cout << "Choose an option: ";
+}
+
+int main() {
+    TaskManager manager;
+    int choice;
+
+    while (true) {
+        showMenu();
+        if (!(std::cin >> choice)) {
+            std::cout << "Invalid input. Please enter a number.\n";
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            continue;
+        }
+
+        std::cin.ignore(); // Clear newline
+
+        if (choice == 5) {
+            std::cout << "Exiting Task Manager. Goodbye!\n";
+            break;
+        }
+
+        switch (choice) {
+            case 1: {
+                std::string title, desc;
+                int pChoice;
+                Priority p = Priority::MEDIUM;
+
+                std::cout << "Enter title: ";
+                std::getline(std::cin, title);
+                std::cout << "Enter description: ";
+                std::getline(std::cin, desc);
+                std::cout << "Select Priority (1: Low, 2: Medium, 3: High): ";
+                std::cin >> pChoice;
+                
+                if (pChoice == 1) p = Priority::LOW;
+                else if (pChoice == 3) p = Priority::HIGH;
+
+                manager.addTask(title, desc, p);
+                break;
+            }
+            case 2:
+                manager.listTasks();
+                break;
+            case 3: {
+                int id;
+                std::cout << "Enter Task ID to complete: ";
+                std::cin >> id;
+                manager.completeTask(id);
+                break;
+            }
+            case 4: {
+                int id;
+                std::cout << "Enter Task ID to delete: ";
+                std::cin >> id;
+                manager.deleteTask(id);
+                break;
+            }
+            default:
+                std::cout << "Invalid option. Try again.\n";
+        }
+    }
+    return 0;
+}
